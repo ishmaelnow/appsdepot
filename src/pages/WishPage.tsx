@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Sparkles, CheckCircle, Plus, Trash2, ArrowRight,
@@ -7,6 +7,8 @@ import {
 import { Button } from '../components/ui/Button'
 import { CATEGORIES } from '../data/mockData'
 import { supabase } from '../lib/supabase'
+
+const LocalWishBuilder = import.meta.env.DEV ? lazy(() => import('../components/LocalWishBuilder')) : null
 
 interface RecentWish {
   id: string
@@ -135,7 +137,13 @@ export function WishPage() {
         }),
       })
       const payload = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(payload.error || 'Server error')
+      if (!res.ok) {
+        const reference = res.headers.get('x-nf-request-id')
+        const message = typeof payload.error === 'string'
+          ? payload.error
+          : `Unable to submit your wish (HTTP ${res.status}). Please try again later.`
+        throw new Error(`${message}${reference ? ` Reference: ${reference}` : ''}`)
+      }
       setWishNumber(payload.wishNumber ?? '')
       setSubmitted(true)
     } catch (err) {
@@ -416,6 +424,12 @@ export function WishPage() {
 
         {/* ── Sidebar: recent wishes ────────────────────────────────────────── */}
         <div className="lg:col-span-2 space-y-5">
+          {LocalWishBuilder && <Suspense fallback={<p>Loading local builder...</p>}>
+            <LocalWishBuilder brief={{ title: form.title, description: form.description, features,
+              categoryName: CATEGORIES.find(c => c.id === form.categoryId)?.name,
+              targetUsers: form.targetUsers, inspiration: form.inspiration }} />
+          </Suspense>}
+
           <div>
             <h3 className="text-lg font-black text-depot-black mb-1">Recent Community Wishes</h3>
             <p className="text-stone-400 text-sm">Ideas submitted through the live backend.</p>

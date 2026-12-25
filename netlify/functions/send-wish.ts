@@ -1,28 +1,11 @@
 import type { Handler } from '@netlify/functions'
 import { Resend } from 'resend'
 import { createServerSupabase, getRequestUserId, isSupabaseServerConfigured } from './_supabase'
+import { isValidWishBody } from './_wish-validation'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 const TO     = process.env.RESEND_TO_EMAIL   ?? 'ishmael@appsdepot.app'
 const FROM   = process.env.RESEND_FROM_EMAIL ?? 'ishmael@appsdepot.app'
-
-interface WishBody {
-  title: string
-  categoryName?: string
-  description: string
-  targetUsers?: string
-  features: string[]
-  inspiration?: string
-  budgetRange?: string
-  timeline?: string
-  name: string
-  email: string
-  company?: string
-}
-
-function isEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-}
 
 function escapeHtml(value: string | undefined) {
   return String(value ?? '')
@@ -38,20 +21,20 @@ export const handler: Handler = async (event) => {
     return { statusCode: 405, body: 'Method Not Allowed' }
   }
 
-  let body: WishBody
+  let body: unknown
   try {
     body = JSON.parse(event.body ?? '{}')
   } catch {
-    return { statusCode: 400, body: 'Invalid JSON' }
+    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid JSON' }) }
+  }
+
+  if (!isValidWishBody(body)) {
+    return { statusCode: 400, body: JSON.stringify({ error: 'Missing or invalid app wish fields' }) }
   }
 
   const { title, categoryName, description, targetUsers, features, inspiration, budgetRange, timeline, name, email, company } = body
 
   const filledFeatures = features.filter(Boolean)
-
-  if (!title?.trim() || !description?.trim() || !name?.trim() || !isEmail(email)) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Missing required app wish fields' }) }
-  }
 
   if (!isSupabaseServerConfigured) {
     return { statusCode: 500, body: JSON.stringify({ error: 'Supabase is not configured for server requests' }) }

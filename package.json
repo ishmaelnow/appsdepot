@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "dev:netlify": "netlify dev",
+    "dev:local": "node local/dev.mjs",
+    "local:worker": "node local/server.mjs",
+    "test:local": "node --test tests/local-builder.test.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview"
@@ -23,7 +26,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.9.1",
-    "@rollup/rollup-linux-x64-gnu": "^4.59.0",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
