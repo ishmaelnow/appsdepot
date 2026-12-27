@@ -1,6 +1,7 @@
 import type { Handler } from '@netlify/functions'
 import { Resend } from 'resend'
 import { createServerSupabase, getRequestUserId, isSupabaseServerConfigured } from './_supabase'
+import { sendEmailSafely } from './_email'
 import { isValidWishBody } from './_wish-validation'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
@@ -41,7 +42,12 @@ export const handler: Handler = async (event) => {
   }
 
   const authHeader = event.headers.authorization ?? event.headers.Authorization
-  const customerUserId = await getRequestUserId(authHeader)
+  let customerUserId: string | null
+  try {
+    customerUserId = await getRequestUserId(authHeader)
+  } catch {
+    return { statusCode: 401, body: JSON.stringify({ error: 'Invalid authorization token' }) }
+  }
   const supabase = createServerSupabase(authHeader)
   if (!supabase) {
     return { statusCode: 500, body: JSON.stringify({ error: 'Supabase client could not be created' }) }
@@ -200,25 +206,39 @@ export const handler: Handler = async (event) => {
 </html>`
 
   try {
-    await resend.emails.send({
+    const staffNotificationSent = await sendEmailSafely('App wish staff notification', () => resend.emails.send({
       from:    FROM,
       to:      TO,
       replyTo: email,
       subject: `✨ ${savedWish.wish_number} — App Wish: "${title}" from ${name}${company ? ` (${company})` : ''}`,
       html,
-    })
+    }))
 
-    await resend.emails.send({
+    const customerNotificationSent = await sendEmailSafely('App wish customer confirmation', () => resend.emails.send({
       from:    FROM,
       to:      email,
       replyTo: TO,
       subject: `We received your Apps Depot app wish ${savedWish.wish_number}`,
       html:    customerHtml,
-    })
+    }))
 
-    return { statusCode: 200, body: JSON.stringify({ success: true, wishNumber: savedWish.wish_number }) }
+    return {
+      statusCode: 200,
+      body: JSON.stringify({
+        success: true,
+        wishNumber: savedWish.wish_number,
+        notificationWarning: !staffNotificationSent || !customerNotificationSent,
+      }),
+    }
   } catch (err) {
     console.error('Resend error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: 'Failed to send email' }) }
+    return {
+      statusCode: 200,
+      body: JSON.stringify({
+        success: true,
+        wishNumber: savedWish.wish_number,
+        notificationWarning: true,
+      }),
+    }
   }
 }

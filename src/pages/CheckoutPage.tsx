@@ -94,6 +94,7 @@ export function CheckoutPage() {
   const [loading, setLoading] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [requestNumber, setRequestNumber] = useState('')
+  const [notificationWarning, setNotificationWarning] = useState(false)
   const [submittedApps, setSubmittedApps] = useState<typeof requests>([])
 
   const [form, setForm] = useState({
@@ -131,6 +132,11 @@ export function CheckoutPage() {
         <p className="text-stone-400 text-sm mb-8">
           Our team will review your requirements and send a detailed quote to <strong>{form.email}</strong> within 24 hours.
         </p>
+        {notificationWarning && (
+          <p role="status" className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 mb-6 text-sm">
+            Your request was saved, but one or more email notifications could not be sent. Please don’t submit it again.
+          </p>
+        )}
         {requestNumber && (
           <div className="bg-orange-50 border border-orange-200 rounded-xl px-4 py-3 mb-6">
             <p className="text-xs text-orange-700 font-semibold uppercase tracking-wide">Request Number</p>
@@ -203,6 +209,7 @@ export function CheckoutPage() {
     try {
       const session = supabase ? (await supabase.auth.getSession()).data.session : null
       let savedRequestNumber = ''
+      let savedNotificationWarning = false
 
       try {
         const res = await fetch('/.netlify/functions/send-build-request', {
@@ -235,6 +242,7 @@ export function CheckoutPage() {
           throw new Error(details)
         }
         savedRequestNumber = payload.requestNumber ?? ''
+        savedNotificationWarning = payload.notificationWarning === true
       } catch (functionError) {
         console.warn('Netlify build request function failed; falling back to direct Supabase insert.', functionError)
         savedRequestNumber = await saveBuildRequestToSupabase({
@@ -245,6 +253,7 @@ export function CheckoutPage() {
       }
 
       setRequestNumber(savedRequestNumber)
+      setNotificationWarning(savedNotificationWarning)
       setSubmittedApps(requests)
       clearTray()
       setSubmitted(true)

@@ -8,6 +8,10 @@ export default defineConfig({
     watch: { ignored: ['**/.local-samples/**'] },
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local-samples/**'] },
     proxy: {
+      '/.netlify/functions': {
+        target: 'http://127.0.0.1:8888',
+        changeOrigin: true,
+      },
       '/local-builder/api': {
         target: 'http://127.0.0.1:4318',
         changeOrigin: true,

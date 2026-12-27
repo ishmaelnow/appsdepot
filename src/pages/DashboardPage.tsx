@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Package, Zap, ExternalLink, Clock, CheckCircle, Hammer,
   FolderOpen, MessageSquare, AlertCircle, RotateCcw, Search
@@ -31,9 +31,21 @@ interface DashboardRequest {
   quoted_price: number | null
   estimated_delivery: string | null
   delivered_url: string | null
-  internal_notes: string | null
   created_at: string
   build_request_apps: DashboardRequestApp[]
+}
+
+interface ClientWishSample {
+  id: string
+  wish_id: string
+  wish_number: string
+  title: string
+  version_number: number
+  provider: string
+  model: string
+  published_at: string
+  expires_at: string | null
+  expired: boolean
 }
 
 const STATUS_STEPS: ProjectStatus[] = [
@@ -100,6 +112,66 @@ export function DashboardPage() {
   const [requests, setRequests] = useState<DashboardRequest[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [wishSamples, setWishSamples] = useState<ClientWishSample[]>([])
+  const [sampleError, setSampleError] = useState('')
+  const [samplesLoading, setSamplesLoading] = useState(false)
+  const [renewingSampleId, setRenewingSampleId] = useState('')
+  const [previewSample, setPreviewSample] = useState<ClientWishSample | null>(null)
+  const [previewHtml, setPreviewHtml] = useState('')
+  const [previewError, setPreviewError] = useState('')
+  const previewDialog = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => { if (previewSample && previewHtml) previewDialog.current?.showModal() }, [previewSample, previewHtml])
+
+  async function loadWishSamples() {
+    if (!supabase || !user) return
+    setSamplesLoading(true)
+    setSampleError('')
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError || !session?.access_token) throw new Error('Sign in again to view private samples.')
+      const response = await fetch('/.netlify/functions/client-wish-samples', { headers: { Authorization: `Bearer ${session.access_token}` } })
+      const result = await response.json() as { samples?: ClientWishSample[]; error?: string }
+      if (!response.ok) throw new Error(result.error || `Private samples request failed (${response.status}).`)
+      setWishSamples(result.samples ?? [])
+    } catch (requestError) {
+      setSampleError(requestError instanceof Error ? requestError.message : 'Private samples could not be loaded.')
+      setWishSamples([])
+    } finally { setSamplesLoading(false) }
+  }
+
+  async function openWishSample(sample: ClientWishSample) {
+    setPreviewError('')
+    setPreviewSample(sample)
+    setPreviewHtml('')
+    try {
+      const { data: { session }, error: sessionError } = await supabase?.auth.getSession() ?? { data: { session: null }, error: null }
+      if (sessionError || !session?.access_token) throw new Error('Sign in again to open this private sample.')
+      const response = await fetch(`/.netlify/functions/client-wish-sample?versionId=${encodeURIComponent(sample.id)}`, { headers: { Authorization: `Bearer ${session.access_token}` } })
+      if (!response.ok) throw new Error(response.status === 404 ? 'This preview has expired or was revoked.' : `Preview could not be opened (${response.status}).`)
+      setPreviewHtml(await response.text())
+    } catch (requestError) {
+      setPreviewError(requestError instanceof Error ? requestError.message : 'Preview could not be opened.')
+    }
+  }
+
+  async function renewWishSample(sample: ClientWishSample) {
+    setRenewingSampleId(sample.id)
+    setSampleError('')
+    try {
+      const { data: { session }, error: sessionError } = await supabase?.auth.getSession() ?? { data: { session: null }, error: null }
+      if (sessionError || !session?.access_token) throw new Error('Sign in again to renew this preview.')
+      const response = await fetch('/.netlify/functions/client-wish-sample-renew', {
+        method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sampleId: sample.id }),
+      })
+      const result = await response.json() as { error?: string }
+      if (!response.ok) throw new Error(result.error || `Preview could not be renewed (${response.status}).`)
+      await loadWishSamples()
+    } catch (requestError) {
+      setSampleError(requestError instanceof Error ? requestError.message : 'Preview could not be renewed.')
+    } finally { setRenewingSampleId('') }
+  }
 
   useEffect(() => {
     if (!user || !isSupabaseConfigured || !supabase) return
@@ -124,7 +196,6 @@ export function DashboardPage() {
           quoted_price,
           estimated_delivery,
           delivered_url,
-          internal_notes,
           created_at,
           build_request_apps (
             app_slug,
@@ -153,6 +224,8 @@ export function DashboardPage() {
       cancelled = true
     }
   }, [user])
+
+  useEffect(() => { void loadWishSamples() }, [user])
 
   const delivered = requests.filter(p => p.status === 'delivered').length
   const inProgress = requests.filter(p => !['delivered', 'cancelled', 'submitted'].includes(p.status)).length
@@ -291,9 +364,9 @@ export function DashboardPage() {
                   <ProgressBar status={request.status} />
 
                   {/* Notes */}
-                  {(request.internal_notes || request.requirements) && (
+                  {request.requirements && (
                     <div className="mt-3 text-xs text-stone-500 bg-stone-50 rounded-lg p-3 leading-relaxed">
-                      {request.internal_notes ?? request.requirements}
+                      {request.requirements}
                     </div>
                   )}
 
@@ -332,6 +405,35 @@ export function DashboardPage() {
           )
         })}
       </div>
+
+      <section className="mt-8" aria-labelledby="wish-samples-title">
+        <h2 id="wish-samples-title" className="text-xl font-black text-depot-black">Private app samples</h2>
+        <p className="mt-1 text-sm text-stone-500">Samples published for your wishes appear here. Each preview uses fictional data and expires unless renewed.</p>
+        {samplesLoading && <p className="mt-4 text-sm text-stone-500">Loading private samples…</p>}
+        {sampleError && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{sampleError}</p>}
+        {!samplesLoading && !sampleError && wishSamples.length === 0 && <p className="mt-4 rounded-xl border border-stone-200 bg-white p-5 text-sm text-stone-500">No samples have been published to your account yet.</p>}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {wishSamples.map(sample => <article key={sample.id} className="rounded-xl border border-stone-200 bg-white p-5">
+            <p className="text-xs text-stone-500">{sample.wish_number} · Version {sample.version_number}</p>
+            <h3 className="mt-1 text-lg font-bold text-depot-black">{sample.title}</h3>
+            <p className="mt-2 text-xs text-stone-500">Published {new Date(sample.published_at).toLocaleDateString()} · {sample.provider} / {sample.model}</p>
+            <p className={`mt-2 text-xs font-semibold ${sample.expired ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {sample.expired ? 'Preview expired' : `Available until ${sample.expires_at ? new Date(sample.expires_at).toLocaleDateString() : 'revoked'}`}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!sample.expired && <button type="button" onClick={() => void openWishSample(sample)} className="rounded-lg bg-depot-black px-4 py-2 text-sm font-semibold text-white">Open sample</button>}
+              <button type="button" disabled={renewingSampleId === sample.id} onClick={() => void renewWishSample(sample)} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                {renewingSampleId === sample.id ? 'Renewing…' : 'Renew preview for 14 days'}
+              </button>
+            </div>
+          </article>)}
+        </div>
+        {previewSample && previewError && <p role="alert" className="mt-4 text-sm text-red-700">{previewError}</p>}
+        {previewSample && previewHtml && <dialog ref={previewDialog} className="fixed inset-0 m-0 flex h-screen max-h-none w-screen max-w-none flex-col bg-transparent p-3 backdrop:bg-stone-950/70 sm:p-8" aria-label={`${previewSample.title} sample`} onCancel={() => { setPreviewSample(null); setPreviewHtml('') }}>
+          <div className="flex items-center justify-between rounded-t-xl bg-white p-3"><span className="font-bold">{previewSample.title} · Sample</span><button type="button" autoFocus onClick={() => { setPreviewSample(null); setPreviewHtml('') }} className="rounded border px-3 py-1">Close preview</button></div>
+          <iframe title={`${previewSample.title} sample`} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" srcDoc={previewHtml} className="w-full flex-1 rounded-b-xl border-0 bg-white" />
+        </dialog>}
+      </section>
 
       {/* CTA */}
       <div className="mt-8 bg-gradient-to-r from-depot-orange/10 to-orange-50 border border-depot-orange/20 rounded-2xl p-6 flex items-center justify-between gap-4">

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FolderOpen, User, Package, LogOut, ChevronDown, Warehouse, Menu, X, Plus } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useCart } from '../../contexts/CartContext'
 import { CATEGORIES } from '../../data/mockData'
+import { supabase } from '../../lib/supabase'
 
 export function Navbar() {
   const { user, signOut } = useAuth()
@@ -12,6 +13,25 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [aisleOpen, setAisleOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
+  const [staffAuthorized, setStaffAuthorized] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setStaffAuthorized(false)
+    if (!user || !supabase) return () => { cancelled = true }
+    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!session?.access_token) return
+      try {
+        const response = await fetch('/.netlify/functions/staff-access', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        })
+        if (!cancelled) setStaffAuthorized(response.ok)
+      } catch {
+        if (!cancelled) setStaffAuthorized(false)
+      }
+    })
+    return () => { cancelled = true }
+  }, [user?.id])
 
   async function handleSignOut() {
     await signOut()
@@ -127,6 +147,15 @@ export function Navbar() {
                     >
                       <Package size={15} /> My Projects
                     </Link>
+                    {staffAuthorized && (
+                      <Link
+                        to="/staff/wishes"
+                        onClick={() => setUserOpen(false)}
+                        className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-stone-50"
+                      >
+                        <Package size={15} /> Staff Wish Queue
+                      </Link>
+                    )}
                     <button
                       onClick={handleSignOut}
                       className="flex items-center gap-3 w-full px-4 py-3 text-sm text-red-600 hover:bg-red-50 transition-colors"

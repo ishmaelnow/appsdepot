@@ -1,6 +1,7 @@
 import type { Handler } from '@netlify/functions'
 import { Resend } from 'resend'
 import { createServerSupabase, getRequestUserId, isSupabaseServerConfigured } from './_supabase'
+import { sendEmailSafely } from './_email'
 
 const resend  = new Resend(process.env.RESEND_API_KEY)
 const TO      = process.env.RESEND_TO_EMAIL   ?? 'ishmael@appsdepot.app'
@@ -62,7 +63,12 @@ export const handler: Handler = async (event) => {
   }
 
   const authHeader = event.headers.authorization ?? event.headers.Authorization
-  const customerUserId = await getRequestUserId(authHeader)
+  let customerUserId: string | null
+  try {
+    customerUserId = await getRequestUserId(authHeader)
+  } catch {
+    return { statusCode: 401, body: JSON.stringify({ error: 'Invalid authorization token' }) }
+  }
   const supabase = createServerSupabase(authHeader)
   if (!supabase) {
     return { statusCode: 500, body: JSON.stringify({ error: 'Supabase client could not be created' }) }
@@ -255,23 +261,30 @@ export const handler: Handler = async (event) => {
 </html>`
 
   try {
-    await resend.emails.send({
+    const staffNotificationSent = await sendEmailSafely('Build request staff notification', () => resend.emails.send({
       from:    FROM,
       to:      TO,
       replyTo: email,
       subject: `🏗️ ${savedRequest.request_number} — New Build Request from ${name}${company ? ` (${company})` : ''}`,
       html,
-    })
+    }))
 
-    await resend.emails.send({
+    const customerNotificationSent = await sendEmailSafely('Build request customer confirmation', () => resend.emails.send({
       from:    FROM,
       to:      email,
       replyTo: TO,
       subject: `We received your Apps Depot build request ${savedRequest.request_number}`,
       html:    customerHtml,
-    })
+    }))
 
-    return { statusCode: 200, body: JSON.stringify({ success: true, requestNumber: savedRequest.request_number }) }
+    return {
+      statusCode: 200,
+      body: JSON.stringify({
+        success: true,
+        requestNumber: savedRequest.request_number,
+        notificationWarning: !staffNotificationSent || !customerNotificationSent,
+      }),
+    }
   } catch (err) {
     console.error('Resend error:', err)
     return {
@@ -279,7 +292,7 @@ export const handler: Handler = async (event) => {
       body: JSON.stringify({
         success: true,
         requestNumber: savedRequest.request_number,
-        warning: 'Request saved, but the email notification could not be sent.',
+        notificationWarning: true,
       }),
     }
   }

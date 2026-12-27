@@ -25,14 +25,14 @@ async function getProfileUser(authUser: SupabaseUser): Promise<User> {
     id: authUser.id,
     email: authUser.email ?? '',
     fullName: authUser.user_metadata?.full_name,
-    role: authUser.user_metadata?.role ?? 'customer',
+    role: 'customer',
   }
 
   if (!supabase) return fallback
 
   const { data } = await supabase
     .from('profiles')
-    .select('email, full_name, avatar_url, role')
+    .select('email, full_name, avatar_url')
     .eq('id', authUser.id)
     .maybeSingle()
 
@@ -43,7 +43,7 @@ async function getProfileUser(authUser: SupabaseUser): Promise<User> {
     email: data.email || fallback.email,
     fullName: data.full_name || fallback.fullName,
     avatarUrl: data.avatar_url || undefined,
-    role: data.role ?? fallback.role,
+    role: 'customer',
   }
 }
 
@@ -52,12 +52,11 @@ async function syncOwnProfile(authUser: SupabaseUser, fullName?: string) {
 
   await supabase
     .from('profiles')
-    .upsert({
-      id: authUser.id,
+    .update({
       email: authUser.email ?? '',
       full_name: fullName || authUser.user_metadata?.full_name || null,
-      role: 'customer',
-    }, { onConflict: 'id' })
+    })
+    .eq('id', authUser.id)
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -108,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase.auth.signUp({
       email, password,
       options: {
-        data: { full_name: fullName, role: 'customer' },
+        data: { full_name: fullName },
         emailRedirectTo: getAuthRedirectUrl('/auth'),
       },
     })

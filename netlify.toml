@@ -6,6 +6,13 @@
 [functions]
   node_bundler = "esbuild"
 
+# Keep Netlify Dev attached to this AppsDepot Vite server instead of an
+# unrelated app already using Vite's default port on the same computer.
+[dev]
+  command = "npm run dev -- --host 127.0.0.1 --port 5187 --strictPort"
+  targetPort = 5187
+  port = 8888
+
 # SPA redirect — all routes fall back to index.html
 [[redirects]]
   from   = "/*"

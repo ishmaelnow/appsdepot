@@ -13,6 +13,7 @@ import { HowItWorksPage } from './pages/HowItWorksPage'
 import { WishPage } from './pages/WishPage'
 import { AuthPage } from './pages/AuthPage'
 import { DemoPage } from './pages/DemoPage'
+import { StaffWishesPage } from './pages/StaffWishesPage'
 
 function WithLayout({ children }: { children: React.ReactNode }) {
   return <Layout>{children}</Layout>
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="/dashboard" element={<WithLayout><DashboardPage /></WithLayout>} />
             <Route path="/how-it-works" element={<WithLayout><HowItWorksPage /></WithLayout>} />
             <Route path="/wish" element={<WithLayout><WishPage /></WithLayout>} />
+            <Route path="/staff/wishes" element={<WithLayout><StaffWishesPage /></WithLayout>} />
           </Routes>
         </CartProvider>
       </AuthProvider>

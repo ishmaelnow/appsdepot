@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Sparkles, CheckCircle, Plus, Trash2, ArrowRight,
@@ -7,8 +7,6 @@ import {
 import { Button } from '../components/ui/Button'
 import { CATEGORIES } from '../data/mockData'
 import { supabase } from '../lib/supabase'
-
-const LocalWishBuilder = import.meta.env.DEV ? lazy(() => import('../components/LocalWishBuilder')) : null
 
 interface RecentWish {
   id: string
@@ -41,6 +39,7 @@ export function WishPage() {
   const [loading, setLoading] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [wishNumber, setWishNumber] = useState('')
+  const [notificationWarning, setNotificationWarning] = useState(false)
   const [features, setFeatures] = useState(['', '', ''])
   const [votedIds, setVotedIds] = useState<Set<string>>(new Set())
   const [recentWishes, setRecentWishes] = useState<RecentWish[]>([])
@@ -145,6 +144,7 @@ export function WishPage() {
         throw new Error(`${message}${reference ? ` Reference: ${reference}` : ''}`)
       }
       setWishNumber(payload.wishNumber ?? '')
+      setNotificationWarning(payload.notificationWarning === true)
       setSubmitted(true)
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Something went wrong. Please email us directly at ishmael@appsdepot.app or call (469) 835-7520')
@@ -167,6 +167,11 @@ export function WishPage() {
         <p className="text-stone-400 text-sm mb-8">
           Our team reviews every wish. We'll reach out to <strong>{form.email}</strong> if we decide to build it — or if we need more details.
         </p>
+        {notificationWarning && (
+          <p role="status" className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 mb-6 text-sm">
+            Your wish was saved, but one or more email notifications could not be sent. Please don’t submit it again.
+          </p>
+        )}
         {wishNumber && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-xl px-4 py-3 mb-6">
             <p className="text-xs text-yellow-700 font-semibold uppercase tracking-wide">Wish Number</p>
@@ -424,12 +429,6 @@ export function WishPage() {
 
         {/* ── Sidebar: recent wishes ────────────────────────────────────────── */}
         <div className="lg:col-span-2 space-y-5">
-          {LocalWishBuilder && <Suspense fallback={<p>Loading local builder...</p>}>
-            <LocalWishBuilder brief={{ title: form.title, description: form.description, features,
-              categoryName: CATEGORIES.find(c => c.id === form.categoryId)?.name,
-              targetUsers: form.targetUsers, inspiration: form.inspiration }} />
-          </Suspense>}
-
           <div>
             <h3 className="text-lg font-black text-depot-black mb-1">Recent Community Wishes</h3>
             <p className="text-stone-400 text-sm">Ideas submitted through the live backend.</p>
