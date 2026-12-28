@@ -140,4 +140,22 @@ test('staff draft upload records provider usage and cost through the protected d
   assert.equal(JSON.parse(usageCall.init.body).p_external_processing_authorized, true)
 })
 
+test('staff can save a manually edited artifact as a new QA draft without external-provider authorization or usage recording', async () => {
+  const calls = mockAdmin()
+  const body = JSON.parse(request().body)
+  body.provider = 'manual'
+  body.model = 'staff-html-editor'
+  body.externalTransmissionAuthorized = false
+  body.durationMs = 0
+  const response = await handler(request({ authorization: 'Bearer admin-token', body: JSON.stringify(body) }))
+  assert.equal(response.statusCode, 201)
+  const rpc = calls.find(call => call.url.includes('/rpc/create_wish_sample_version'))
+  assert.ok(rpc)
+  const saved = JSON.parse(rpc.init.body)
+  assert.equal(saved.p_provider, 'manual')
+  assert.equal(saved.p_model, 'staff-html-editor')
+  assert.equal(saved.p_generation_duration_ms, 0)
+  assert.equal(calls.some(call => call.url.includes('/rpc/record_wish_sample_generation_usage')), false)
+})
+
 test.after(() => { globalThis.fetch = originalFetch })

@@ -32,6 +32,7 @@ export const handler: Handler = async event => {
   const generationJobId = typeof body.jobId === 'string' ? body.jobId : ''
   const generationInstructions = typeof body.generationInstructions === 'string' ? body.generationInstructions.trim() : ''
   const provider = typeof body.provider === 'string' ? body.provider.trim() : ''
+  const externalProvider = provider === 'openai' || provider === 'mistral'
   const externalTransmissionAuthorized = body.externalTransmissionAuthorized === true
   const model = typeof body.model === 'string' ? body.model.trim().slice(0, 120) : ''
   const durationMs = Number.isInteger(body.durationMs) && Number(body.durationMs) >= 0 ? Number(body.durationMs) : null
@@ -47,7 +48,7 @@ export const handler: Handler = async event => {
   const instructionRevision = Number.isInteger(body.instructionRevision) && Number(body.instructionRevision) > 0 ? Number(body.instructionRevision) : 1
   const startedAt = typeof body.startedAt === 'string' && Number.isFinite(Date.parse(body.startedAt)) ? new Date(body.startedAt).toISOString() : null
   const completedAt = typeof body.completedAt === 'string' && Number.isFinite(Date.parse(body.completedAt)) ? new Date(body.completedAt).toISOString() : null
-  if (!uuid.test(wishId) || !uuid.test(generationJobId) || !generationInstructions || generationInstructions.length > 4000 || !model || !['ollama', 'openai', 'mistral'].includes(provider) || (provider !== 'ollama' && !externalTransmissionAuthorized) || body.outcome !== 'ready' || !startedAt || !completedAt || Date.parse(startedAt) > Date.parse(completedAt)) {
+  if (!uuid.test(wishId) || !uuid.test(generationJobId) || !generationInstructions || generationInstructions.length > 4000 || !model || !['ollama', 'openai', 'mistral', 'manual'].includes(provider) || (externalProvider && !externalTransmissionAuthorized) || body.outcome !== 'ready' || !startedAt || !completedAt || Date.parse(startedAt) > Date.parse(completedAt)) {
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Valid wish, supported provider, model, and ready generation outcome are required' }) }
   }
 
@@ -94,7 +95,7 @@ export const handler: Handler = async event => {
     return { statusCode: 503, headers, body: JSON.stringify({ error: 'Internal sample version could not be saved; confirm migration 005 is applied' }) }
   }
 
-  if (sample.id && provider !== 'ollama') {
+  if (sample.id && externalProvider) {
     const { error: usageError } = await supabase.rpc('record_wish_sample_generation_usage', {
       p_sample_id: sample.id,
       p_usage_metadata: {

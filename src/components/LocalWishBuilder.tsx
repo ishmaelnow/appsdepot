@@ -73,9 +73,15 @@ export default function LocalWishBuilder({ wishId, wishNumber, brief, sampleVers
   const [showPreview, setShowPreview] = useState(false)
   const [previewSrcDoc, setPreviewSrcDoc] = useState('')
   const [previewTitle, setPreviewTitle] = useState('Sample preview')
+  const [editingSample, setEditingSample] = useState<SampleVersion | null>(null)
+  const [editedHtml, setEditedHtml] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
   const [actingOn, setActingOn] = useState('')
   const previewDialog = useRef<HTMLDialogElement>(null)
+  const editDialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (showPreview) previewDialog.current?.showModal() }, [showPreview])
+  useEffect(() => { if (editingSample) editDialog.current?.showModal() }, [editingSample])
 
   async function staffToken() {
     const { data: { session }, error: sessionError } = await supabase?.auth.getSession() ?? { data: { session: null }, error: null }
@@ -168,6 +174,70 @@ export default function LocalWishBuilder({ wishId, wishNumber, brief, sampleVers
       setShowPreview(true)
     } catch (previewError) { setError(previewError instanceof Error ? previewError.message : 'Unable to open the saved sample.') }
     finally { setActingOn('') }
+  }
+
+  async function editSavedSample(sample: SampleVersion) {
+    setActingOn(sample.id); setError(''); setEditError('')
+    try {
+      const token = await staffToken()
+      const response = await fetch(`/.netlify/functions/staff-sample-preview?versionId=${encodeURIComponent(sample.id)}`, { headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) throw new Error(`Sample source is unavailable (${response.status}).`)
+      setEditedHtml(await response.text())
+      setEditingSample(sample)
+    } catch (editLoadError) { setError(editLoadError instanceof Error ? editLoadError.message : 'Unable to load sample source.') }
+    finally { setActingOn('') }
+  }
+
+  async function saveEditedSample() {
+    if (!editingSample || !editedHtml.trim()) return
+    setSavingEdit(true); setEditError('')
+    try {
+      const token = await staffToken()
+      const timestamp = new Date().toISOString()
+      const instructionRevision = Math.max(0, ...sampleVersions.map(sample => sample.instruction_revision)) + 1
+      const response = await fetch('/.netlify/functions/staff-sample-version', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          wishId,
+          jobId: crypto.randomUUID(),
+          generationInstructions: `Manual HTML edit based on version ${editingSample.version_number}`,
+          html: editedHtml,
+          provider: 'manual',
+          model: 'staff-html-editor',
+          durationMs: 0,
+          instructionRevision,
+          outcome: 'ready',
+          startedAt: timestamp,
+          completedAt: timestamp,
+        }),
+      })
+      const result = await response.json() as { error?: string }
+      if (!response.ok) throw new Error(result.error || `Edited draft could not be saved (${response.status}).`)
+      setEditingSample(null); setEditedHtml(''); onSamplesChanged()
+    } catch (saveError) {
+      setEditError(saveError instanceof Error ? saveError.message : 'Edited draft could not be saved.')
+    } finally { setSavingEdit(false) }
+  }
+
+  function downloadEditedHtml() {
+    if (!editingSample) return
+    const blobUrl = URL.createObjectURL(new Blob([editedHtml], { type: 'text/html;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = blobUrl
+    link.download = `${wishNumber.toLowerCase()}-version-${editingSample.version_number}.html`
+    link.click()
+    URL.revokeObjectURL(blobUrl)
+  }
+
+  async function loadEditedHtml(file?: File) {
+    if (!file) return
+    if (file.size > 250_000) {
+      setEditError('That HTML file is too large. Sample artifacts must be no more than 250 KB.')
+      return
+    }
+    setEditError('')
+    setEditedHtml(await file.text())
   }
 
   async function saveDraft() {
@@ -281,7 +351,7 @@ export default function LocalWishBuilder({ wishId, wishNumber, brief, sampleVers
           <p className="text-xs text-stone-500">{sample.provider} / {sample.model}</p>
         </div>
         {sample.expires_at && <p className="mt-1 text-xs text-stone-500">Preview expires {new Date(sample.expires_at).toLocaleString()}</p>}
-        <p className="mt-1 text-xs text-stone-500">Instruction revision {sample.instruction_revision} · Generated {new Date(sample.generation_completed_at).toLocaleString()}</p>
+        <p className="mt-1 text-xs text-stone-500">Instruction revision {sample.instruction_revision} · Saved {new Date(sample.generation_completed_at).toLocaleString()}</p>
         {sample.usage_metadata && <p className="mt-1 text-xs text-stone-500">External processing confirmed · {Number(sample.usage_metadata.input_tokens ?? 0).toLocaleString()} input / {Number(sample.usage_metadata.output_tokens ?? 0).toLocaleString()} output tokens{sample.estimated_cost !== null && sample.estimated_cost !== undefined ? ` · estimated $${Number(sample.estimated_cost).toFixed(6)}` : ''}</p>}
         <details className="mt-2 text-xs text-stone-600">
           <summary className="cursor-pointer font-semibold">Staff generation instructions</summary>
@@ -289,6 +359,7 @@ export default function LocalWishBuilder({ wishId, wishNumber, brief, sampleVers
         </details>
         <div className="mt-2 flex flex-wrap gap-2">
           {!['revoked', 'superseded'].includes(sample.status) && <button type="button" disabled={actingOn === sample.id} onClick={() => void openSavedSample(sample)} className="text-sm font-medium text-depot-orange underline">Preview saved artifact</button>}
+          {!['revoked', 'superseded'].includes(sample.status) && <button type="button" disabled={actingOn === sample.id} onClick={() => void editSavedSample(sample)} className="text-sm font-medium text-depot-orange underline">Edit HTML</button>}
           {sample.status === 'internal_testing' && <button type="button" disabled={actingOn === sample.id} onClick={() => void sampleAction(sample, 'approve')} className="rounded bg-depot-black px-3 py-1.5 text-xs font-semibold text-white">Approve after QA</button>}
           {sample.status === 'approved' && <button type="button" disabled={actingOn === sample.id} onClick={() => void sampleAction(sample, 'publish')} className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white">Publish to linked customer</button>}
           {sample.status === 'published' && <button type="button" disabled={actingOn === sample.id} onClick={() => void sampleAction(sample, 'revoke')} className="rounded border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700">Revoke access</button>}
@@ -298,6 +369,22 @@ export default function LocalWishBuilder({ wishId, wishNumber, brief, sampleVers
     {showPreview && <dialog ref={previewDialog} className="fixed inset-0 m-0 flex h-screen max-h-none w-screen max-w-none flex-col bg-transparent p-3 backdrop:bg-stone-950/70 sm:p-8" aria-label="Generated sample preview" onCancel={() => setShowPreview(false)}>
       <div className="flex items-center justify-between rounded-t-xl bg-white p-3"><span className="font-bold">{previewTitle}</span><button type="button" autoFocus onClick={() => setShowPreview(false)} className="rounded border px-3 py-1">Close preview</button></div>
       <iframe title={previewTitle} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" src={!previewSrcDoc && job?.status === 'ready' ? job.previewUrl : undefined} srcDoc={previewSrcDoc || undefined} className="w-full flex-1 rounded-b-xl border-0 bg-white" />
+    </dialog>}
+    {editingSample && <dialog ref={editDialog} className="fixed inset-0 m-0 flex h-screen max-h-none w-screen max-w-none flex-col bg-stone-100 p-3 backdrop:bg-stone-950/70 sm:p-8" aria-label={`Edit sample version ${editingSample.version_number}`} onCancel={() => { if (!savingEdit) { setEditingSample(null); setEditError('') } }}>
+      <div className="flex items-center justify-between rounded-t-xl bg-white p-3">
+        <div><h3 className="font-bold">Edit HTML · Version {editingSample.version_number}</h3><p className="text-xs text-stone-500">Saving creates a new internal QA version; this saved version stays unchanged.</p></div>
+        <button type="button" disabled={savingEdit} onClick={() => { setEditingSample(null); setEditError('') }} className="rounded border px-3 py-1">Close editor</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-white px-3 py-2">
+        <button type="button" onClick={downloadEditedHtml} className="rounded border px-3 py-1.5 text-sm">Download HTML for VS Code</button>
+        <label className="cursor-pointer rounded border px-3 py-1.5 text-sm">Load edited HTML file<input type="file" accept=".html,text/html" disabled={savingEdit} onChange={event => { void loadEditedHtml(event.target.files?.[0]); event.target.value = '' }} className="sr-only" /></label>
+        <span className="text-xs text-stone-500">You can edit here or download, edit in VS Code, and load the file back.</span>
+      </div>
+      <textarea aria-label="Sample HTML source" spellCheck={false} value={editedHtml} onChange={event => setEditedHtml(event.target.value)} disabled={savingEdit} className="min-h-0 w-full flex-1 resize-none border-y border-stone-200 bg-white p-4 font-mono text-xs leading-5 text-stone-900 outline-none" />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-xl bg-white p-3">
+        <div className="min-w-0 flex-1 text-sm">{editError && <p role="alert" className="text-red-700">{editError}</p>}<p className="text-xs text-stone-500">The same artifact safety checks apply. The draft will need preview, QA approval, and publication.</p></div>
+        <button type="button" disabled={savingEdit || !editedHtml.trim()} onClick={() => void saveEditedSample()} className="rounded bg-depot-orange px-4 py-2 font-semibold text-white disabled:opacity-50">{savingEdit ? 'Saving draft…' : 'Save as new QA draft'}</button>
+      </div>
     </dialog>}
   </section>
 }
